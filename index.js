@@ -19,9 +19,32 @@ const Membership = require('./models/Membership');
 const app = express();
 const server = http.createServer(app);
 
+const defaultAllowedOrigins = [
+  "http://localhost:5173",
+  "https://tn-final-git-main-somas-projects-a6559bbc.vercel.app"
+];
+
+const envAllowedOrigins = String(process.env.FRONTEND_URLS || process.env.FRONTEND_URL || "")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const allowedOrigins = [...new Set([...defaultAllowedOrigins, ...envAllowedOrigins])];
+
+const isAllowedOrigin = (origin) => {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  // Allow Vercel preview/prod subdomains if needed.
+  if (/^https:\/\/.*\.vercel\.app$/i.test(origin)) return true;
+  return false;
+};
+
 const io = new Server(server, {
   cors: {
-    origin: "http://localhost:5173",
+    origin: (origin, callback) => {
+      if (isAllowedOrigin(origin)) return callback(null, true);
+      return callback(new Error("CORS blocked by Socket.IO"));
+    },
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
     credentials: true
   },
@@ -30,7 +53,10 @@ const io = new Server(server, {
 const path = require("path");
 
 app.use(cors({
-  origin: "http://localhost:5173",
+  origin: (origin, callback) => {
+    if (isAllowedOrigin(origin)) return callback(null, true);
+    return callback(new Error("CORS blocked by Express"));
+  },
   credentials: true
 }));
 app.use(express.json());
