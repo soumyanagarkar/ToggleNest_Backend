@@ -206,6 +206,8 @@ app.get('/api/users', protect, async (req, res) => {
 
 app.get('/api/tasks/:projectId', protect, async (req, res) => {
   try {
+    const currentUserId = req.user._id.toString();
+
     // Check membership
     let membership = await Membership.findOne({
       userId: req.user._id,
@@ -214,12 +216,15 @@ app.get('/api/tasks/:projectId', protect, async (req, res) => {
 
     if (!membership) {
       const project = await Project.findById(req.params.projectId);
-      if (project && (project.manager?.toString() === req.user._id.toString() || project.members?.includes(req.user._id))) {
+      const isManager = project?.manager?.toString() === currentUserId;
+      const isLegacyMember = Array.isArray(project?.members) && project.members.some((memberId) => memberId?.toString() === currentUserId);
+
+      if (project && (isManager || isLegacyMember)) {
         // Auto-fix: Create the missing membership
         membership = await Membership.create({
           userId: req.user._id,
           projectId: req.params.projectId,
-          role: project.manager?.toString() === req.user._id.toString() ? 'Admin' : 'Member'
+          role: isManager ? 'Admin' : 'Member'
         });
       }
     }
@@ -228,7 +233,8 @@ app.get('/api/tasks/:projectId', protect, async (req, res) => {
       return res.status(403).json({ message: 'Not a member of this project' });
     }
 
-    const tasks = await Task.find({ projectId: req.params.projectId });
+    const tasks = await Task.find({ projectId: req.params.projectId })
+      .populate('assignee', 'name email');
     res.json(tasks);
   } catch (err) {
     res.status(500).json({ message: "Error fetching tasks" });
